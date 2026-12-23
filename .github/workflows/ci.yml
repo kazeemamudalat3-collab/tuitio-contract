@@ -47,3 +47,20 @@ jobs:
 
       - name: Build wasm
         run: stellar contract build
+
+      - name: Export contract specs
+        run: |
+          mkdir -p specs
+          for contract in institution_registry tuition_escrow; do
+            stellar contract info interface \
+              --wasm "target/wasm32v1-none/release/${contract}.wasm" \
+              --output json-formatted > "specs/${contract}.json"
+          done
+
+      - name: Upload contract specs
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-specs
+          path: specs/
+          if-no-files-found: error
+          retention-days: 30

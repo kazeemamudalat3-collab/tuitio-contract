@@ -5,8 +5,8 @@
 use super::*;
 use institution_registry::{InstitutionRegistry, InstitutionRegistryClient};
 use soroban_sdk::{
-    testutils::{Address as _, Events as _, Ledger as _},
-    token, vec, Address, Env, String,
+    testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke},
+    token, vec, Address, Env, IntoVal, String, Val,
 };
 
 /// One academic term, priced in USDC's 7 decimals. 50.0000000 USDC.
@@ -93,6 +93,19 @@ impl Fixture<'_> {
     fn attest_and_wait(&self, grant_id: u64, term: u32) {
         self.escrow.attest_term(&grant_id, &term);
         self.advance(WINDOW + 1);
+    }
+
+    /// Replace the blanket auth mock with a signature from `signer` only.
+    fn sign_only(&self, signer: &Address, fn_name: &'static str, args: Vec<Val>) {
+        self.env.mock_auths(&[MockAuth {
+            address: signer,
+            invoke: &MockAuthInvoke {
+                contract: &self.escrow.address,
+                fn_name,
+                args,
+                sub_invokes: &[],
+            },
+        }]);
     }
 }
 
@@ -715,6 +728,81 @@ fn initialize_emits_a_genesis_event() {
     );
 }
 
+// ----- wrong-signer authorisation ------------------------------------------
+
+#[test]
+fn attest_rejects_a_wrong_signer() {
+    let f = setup();
+    let grant_id = f.create();
+    let wrong = Address::generate(&f.env);
+
+    f.sign_only(&wrong, "attest_term", (grant_id, 0u32).into_val(&f.env));
+
+    assert!(
+        f.escrow.try_attest_term(&grant_id, &0).is_err(),
+        "a signature from a third party must not attest a term"
+    );
+    assert_eq!(f.escrow.get_term(&grant_id, &0).status, TermStatus::Pending);
+}
+
+#[test]
+fn dispute_rejects_a_wrong_signer() {
+    let f = setup();
+    let grant_id = f.create();
+    f.escrow.attest_term(&grant_id, &0);
+    let wrong = Address::generate(&f.env);
+
+    f.sign_only(&wrong, "dispute_term", (grant_id, 0u32).into_val(&f.env));
+
+    assert!(
+        f.escrow.try_dispute_term(&grant_id, &0).is_err(),
+        "a signature from a third party must not dispute a term"
+    );
+    assert_eq!(
+        f.escrow.get_term(&grant_id, &0).status,
+        TermStatus::Attested
+    );
+}
+
+#[test]
+fn resolve_dispute_rejects_a_wrong_signer() {
+    let f = setup();
+    let grant_id = f.create();
+    f.escrow.attest_term(&grant_id, &0);
+    f.escrow.dispute_term(&grant_id, &0);
+    let wrong = Address::generate(&f.env);
+
+    f.sign_only(
+        &wrong,
+        "resolve_dispute",
+        (grant_id, 0u32, true).into_val(&f.env),
+    );
+
+    assert!(
+        f.escrow.try_resolve_dispute(&grant_id, &0, &true).is_err(),
+        "a signature from a third party must not resolve a dispute"
+    );
+    assert_eq!(
+        f.escrow.get_term(&grant_id, &0).status,
+        TermStatus::Disputed
+    );
+}
+
+#[test]
+fn cancel_rejects_a_wrong_signer() {
+    let f = setup();
+    let grant_id = f.create();
+    let wrong = Address::generate(&f.env);
+
+    f.sign_only(&wrong, "cancel_grant", (grant_id,).into_val(&f.env));
+
+    assert!(
+        f.escrow.try_cancel_grant(&grant_id).is_err(),
+        "a signature from a third party must not cancel a grant"
+    );
+    assert_eq!(f.escrow.get_grant(&grant_id).status, GrantStatus::Active);
+}
+
 // ----- batch sweep ----------------------------------------------------------
 
 #[test]
@@ -819,6 +907,66 @@ fn sweep_isolates_a_suspended_institution() {
     // The suspended school is paid nothing and its term stays claimable.
     assert_eq!(f.escrow.get_term(&blocked, &0).status, TermStatus::Attested);
     assert_eq!(f.token.balance(&f.school_payout), 0);
+}
+
+#[test]
+fn sweep_mixed_batch_settles_exactly_the_due_grants() {
+    let f = setup();
+    let due = f.create();
+
+    // A second school whose grant will be blocked by suspension.
+    let suspended_school = Address::generate(&f.env);
+    let suspended_payout = Address::generate(&f.env);
+    f.registry.register(
+        &suspended_school,
+        &suspended_payout,
+        &String::from_str(&f.env, "Suspended College"),
+        &String::from_str(&f.env, "NG"),
+    );
+    f.registry.verify(&suspended_school);
+    let blocked = f.escrow.create_grant(
+        &f.sponsor,
+        &f.beneficiary,
+        &suspended_school,
+        &f.token.address,
+        &TERM_AMOUNT,
+        &TERMS,
+    );
+
+    // Both grants are attested before the clock moves, so both are due.
+    f.escrow.attest_term(&due, &0);
+    f.escrow.attest_term(&blocked, &0);
+    f.advance(WINDOW + 1);
+
+    // Attested after the clock moved: still inside its dispute window.
+    let inside_window = f.create();
+    f.escrow.attest_term(&inside_window, &0);
+
+    // Cancelled before this batch runs.
+    let cancelled = f.create();
+    f.escrow.cancel_grant(&cancelled);
+
+    // Fraud found at the second school after it had already attested.
+    f.registry.suspend(&suspended_school);
+
+    // Mix all five kinds in one batch. 999 is unknown.
+    let ids = vec![&f.env, due, inside_window, cancelled, 999, blocked];
+    let released = f.escrow.sweep(&ids);
+
+    assert_eq!(released, 1, "only the one due grant settles");
+    assert_eq!(f.escrow.get_term(&due, &0).status, TermStatus::Released);
+    assert_eq!(f.token.balance(&f.school_payout), TERM_AMOUNT);
+
+    assert_eq!(
+        f.escrow.get_term(&inside_window, &0).status,
+        TermStatus::Attested
+    );
+    assert_eq!(
+        f.escrow.get_grant(&cancelled).status,
+        GrantStatus::Cancelled
+    );
+    assert_eq!(f.escrow.get_term(&blocked, &0).status, TermStatus::Attested);
+    assert_eq!(f.token.balance(&suspended_payout), 0);
 }
 
 #[test]

@@ -108,6 +108,24 @@ From TypeScript, the frontend uses the stellar-sdk contract `Client` with
 Freighter signing — see
 [lib/contracts.ts](https://github.com/tetedu/tuitio-frontend/blob/main/lib/contracts.ts).
 
+## Contract specs for client codegen
+
+Every CI run builds the Wasm and uploads the contract specs as the
+`contract-specs` artifact (30-day retention). Each JSON file holds the
+interface of one contract (`institution_registry.json`,
+`tuition_escrow.json`). Download it from the workflow run and use it to
+generate typed clients, or export it locally:
+
+```bash
+stellar contract build
+mkdir -p specs
+for contract in institution_registry tuition_escrow; do
+  stellar contract info interface \
+    --wasm "target/wasm32v1-none/release/${contract}.wasm" \
+    --output json-formatted > "specs/${contract}.json"
+done
+```
+
 ## Deploying the contracts
 
 ```bash
