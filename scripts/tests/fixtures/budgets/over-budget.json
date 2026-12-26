@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "contracts": {
+    "institution_registry": {
+      "artifact": "institution_registry.wasm",
+      "budget_bytes": 1
+    },
+    "tuition_escrow": {
+      "artifact": "tuition_escrow.wasm",
+      "budget_bytes": 1
+    }
+  }
+}

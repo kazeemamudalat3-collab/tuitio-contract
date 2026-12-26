@@ -1,0 +1,148 @@
+name: Deploy Stellar testnet
+
+# Runs only when a pull request is merged into the repository's default branch.
+# It never runs for pushes, so the manifest commit it creates cannot trigger
+# another deployment.
+#
+# pull_request_target is used so fork PRs can reach repository secrets after
+# merge. The job checks out the default branch, never the pull request head.
+on:
+  pull_request_target:
+    types: [closed]
+    paths:
+      - "contracts/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - "scripts/build_contracts.sh"
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: stellar-testnet-deploy
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  STELLAR_CLI_VERSION: "27.0.0"
+  NETWORK: testnet
+
+jobs:
+  deploy:
+    name: Deploy to Stellar testnet
+    if: >
+      github.event.pull_request.merged == true &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      institution_registry: ${{ steps.deployment.outputs.institution_registry }}
+      tuition_escrow: ${{ steps.deployment.outputs.tuition_escrow }}
+      source_commit: ${{ steps.deployment.outputs.source_commit }}
+    steps:
+      - name: Check out the default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+          token: ${{ secrets.STELLAR_DEPLOY_TOKEN || secrets.GITHUB_TOKEN }}
+
+      - name: Verify checkout is the default branch tip
+        run: |
+          BRANCH="${{ github.event.repository.default_branch }}"
+          git fetch origin "$BRANCH"
+          test "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$BRANCH")"
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: wasm32v1-none
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+
+      - name: Install stellar CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar xz -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build optimized contracts and spec JSON
+        run: ./scripts/build_contracts.sh
+
+      - name: Run contract tests
+        run: cargo test --locked
+
+      - name: Enforce WASM size budgets
+        run: python3 scripts/check_wasm_size.py
+
+      - name: Check build reproducibility
+        run: ./scripts/check_reproducible_build.sh
+
+      - name: Deploy to Stellar testnet and verify deployed bytecode
+        env:
+          STELLAR_SECRET_KEY: ${{ secrets.STELLAR_TESTNET_SECRET_KEY }}
+          STELLAR_RPC_URL: ${{ secrets.STELLAR_TESTNET_RPC_URL }}
+          STELLAR_HORIZON_URL: ${{ secrets.STELLAR_TESTNET_HORIZON_URL }}
+          SKIP_BUILD: "1"
+          NETWORK: testnet
+        run: |
+          if [ -z "${STELLAR_SECRET_KEY:-}" ]; then
+            echo "::error::STELLAR_TESTNET_SECRET_KEY is not configured for this repository"
+            exit 1
+          fi
+          ./scripts/deploy_testnet.sh
+
+      - name: Expose deployed addresses
+        id: deployment
+        run: |
+          {
+            echo "institution_registry=$(jq -r '.contracts.institution_registry' deployments/testnet-addresses.json)"
+            echo "tuition_escrow=$(jq -r '.contracts.tuition_escrow' deployments/testnet-addresses.json)"
+            echo "source_commit=$(jq -r '.source_commit' deployments/testnet-addresses.json)"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Commit and push the updated manifest
+        env:
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- deployments/testnet-addresses.json; then
+            echo "Deployment manifest is unchanged; nothing to commit."
+            exit 0
+          fi
+
+          git config user.name "tuitio-ci"
+          git config user.email "ci@tuitio.invalid"
+          git add deployments/testnet-addresses.json
+          git commit -m "chore(deploy): record Stellar testnet deployment [skip ci]"
+
+          for attempt in 1 2 3; do
+            if git pull --rebase --autostash origin "$BRANCH" \
+              && git push origin "HEAD:$BRANCH"; then
+              echo "Pushed the updated deployment manifest."
+              exit 0
+            fi
+            echo "Push attempt $attempt failed; retrying in 5s"
+            sleep 5
+          done
+
+          echo "::error::could not push deployments/testnet-addresses.json"
+          exit 1
+
+      - name: Report deployment failure guidance
+        if: failure()
+        run: |
+          echo "::error::Testnet deployment failed. No manifest update was published."
+          echo "Check the deploy step log for the failing contract. Re-run this"
+          echo "workflow for the same merged PR after fixing credentials or RPC"
+          echo "access; successful deployments write the manifest atomically."

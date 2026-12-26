@@ -1,0 +1,20 @@
+# Gitleaks configuration for tuitio-contract.
+# Extends the default rules; adds an allowlist for PUBLIC Stellar identifiers
+# that appear throughout docs, tests and examples.
+#
+# Stellar strkeys are base32: account/public keys start with "G", contract IDs
+# with "C", muxed accounts with "M" — all PUBLIC, non-secret values. Secret
+# seeds start with "S" and are deliberately NOT allowlisted, so a real leaked
+# secret key is still detected.
+
+title = "tuitio-contract gitleaks config"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public Stellar account/contract/muxed identifiers (non-secret)"
+regexTarget = "match"
+regexes = [
+  '''\b[GCM][A-Z2-7]{55}\b''',
+]

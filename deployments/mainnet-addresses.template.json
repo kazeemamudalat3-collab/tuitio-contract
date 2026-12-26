@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "network": "mainnet",
+  "rpc_url": "<REPLACE: approved mainnet Soroban RPC URL>",
+  "network_passphrase": "Public Global Stellar Network ; September 2015",
+  "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+  "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+  "admin": "<REPLACE: registry admin G...>",
+  "escrow_admin": "<REPLACE: escrow admin G...>",
+  "dispute_window_seconds": "<REPLACE: positive integer seconds>",
+  "contracts": {
+    "institution_registry": "<REPLACE: mainnet registry C...>",
+    "tuition_escrow": "<REPLACE: mainnet escrow C...>"
+  },
+  "wasm": {
+    "institution_registry": {
+      "package": "institution-registry",
+      "artifact": "institution_registry.wasm",
+      "sha256": "<REPLACE: 64-character lowercase SHA-256>",
+      "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+      "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+      "built_with": {
+        "rust": "<REPLACE: actual rustc version, e.g. 1.96.0>",
+        "stellar_cli": "<REPLACE: actual stellar --version, e.g. 27.0.0>",
+        "soroban_sdk": "<REPLACE: actual soroban-sdk version from Cargo.lock>"
+      }
+    },
+    "tuition_escrow": {
+      "package": "tuition-escrow",
+      "artifact": "tuition_escrow.wasm",
+      "sha256": "<REPLACE: 64-character lowercase SHA-256>",
+      "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+      "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+      "built_with": {
+        "rust": "<REPLACE: actual rustc version, e.g. 1.96.0>",
+        "stellar_cli": "<REPLACE: actual stellar --version, e.g. 27.0.0>",
+        "soroban_sdk": "<REPLACE: actual soroban-sdk version from Cargo.lock>"
+      }
+    }
+  },
+  "notes": "TEMPLATE ONLY — not a deployment record. Copy to deployments/mainnet-addresses.json only after full verification, then replace every <REPLACE: ...> placeholder. Include the promotion PR link, approved token contract(s), symbol, decimals, deployment transaction/ledger, and superseded contract IDs."
+}

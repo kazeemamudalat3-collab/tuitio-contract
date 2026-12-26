@@ -18,6 +18,16 @@ pub struct InstitutionRegistered {
     pub registered_at: u64,
 }
 
+/// An institution set or cleared its dispute contact metadata.
+#[contractevent]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InstitutionContactUpdated {
+    #[topic]
+    pub institution: Address,
+    pub contact_hash: Option<String>,
+    pub contact_channel: Option<String>,
+}
+
 /// The admin promoted an institution to `Verified`. It can now receive tuition.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -37,6 +47,8 @@ pub struct InstitutionSuspended {
 }
 
 /// An institution rotated the address that receives tuition transfers.
+/// Carries both the previous and new payout addresses so indexers and auditors
+/// can track custody changes.
 #[contractevent]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PayoutUpdated {

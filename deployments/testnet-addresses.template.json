@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "network": "testnet",
+  "rpc_url": "<REPLACE: approved testnet Soroban RPC URL>",
+  "network_passphrase": "Test SDF Network ; September 2015",
+  "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+  "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+  "admin": "<REPLACE: testnet admin G...>",
+  "dispute_window_seconds": "<REPLACE: positive integer seconds>",
+  "contracts": {
+    "institution_registry": "<REPLACE: testnet registry C...>",
+    "tuition_escrow": "<REPLACE: testnet escrow C...>"
+  },
+  "wasm": {
+    "institution_registry": {
+      "package": "institution-registry",
+      "artifact": "institution_registry.wasm",
+      "sha256": "<REPLACE: 64-character lowercase SHA-256>",
+      "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+      "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+      "built_with": {
+        "rust": "<REPLACE: actual rustc version, e.g. 1.96.0>",
+        "stellar_cli": "<REPLACE: actual stellar --version, e.g. 27.0.0>",
+        "soroban_sdk": "<REPLACE: actual soroban-sdk version from Cargo.lock>"
+      }
+    },
+    "tuition_escrow": {
+      "package": "tuition-escrow",
+      "artifact": "tuition_escrow.wasm",
+      "sha256": "<REPLACE: 64-character lowercase SHA-256>",
+      "source_commit": "<REPLACE: 40-character lowercase commit SHA>",
+      "deployed_at": "<REPLACE: YYYY-MM-DDTHH:MM:SSZ>",
+      "built_with": {
+        "rust": "<REPLACE: actual rustc version, e.g. 1.96.0>",
+        "stellar_cli": "<REPLACE: actual stellar --version, e.g. 27.0.0>",
+        "soroban_sdk": "<REPLACE: actual soroban-sdk version from Cargo.lock>"
+      }
+    }
+  },
+  "notes": "TEMPLATE ONLY — not a deployment record. The automated testnet workflow writes deployments/testnet-addresses.json; do not copy this template over it. Replace every <REPLACE: ...> placeholder when creating a new testnet record."
+}

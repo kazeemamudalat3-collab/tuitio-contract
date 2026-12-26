@@ -31,8 +31,9 @@ Pending ──attest──▶ Attested ──(dispute window closes)──▶ Re
 ```
 
 1. **Attest.** The institution calls `attest_term` for the *next* term in
-   order — it cannot claim term 5 while term 2 is unresolved. Attesting moves
-   no money. It starts a dispute window (7 days on testnet).
+   order — it cannot claim term 5 while term 2 is unresolved. It can attach an
+   optional evidence hash (IPFS CID or SHA-256) for the off-chain proof.
+   Attesting moves no money. It starts a dispute window (7 days on testnet).
 2. **Dispute window.** The sponsor can call `dispute_term` to freeze the term
    before the window closes. After the window closes, no dispute is possible.
 3. **Release.** Once the window has elapsed without dispute, *anyone* can
@@ -47,7 +48,10 @@ Pending ──attest──▶ Attested ──(dispute window closes)──▶ Re
    term is attested or disputed — the institution has done work it is claiming
    for, and the sponsor cannot pull funds out from under an open claim.
 
-When the last term settles, the grant completes.
+When the last term settles, the grant completes. A single
+`GrantLifecycleComplete` event records the terminal status and the cumulative
+released, refunded, and disputed amounts. The same event fires when a grant is
+fully cancelled.
 
 ## The conflict of interest, stated plainly
 

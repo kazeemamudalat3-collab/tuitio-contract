@@ -10,14 +10,18 @@ Three repositories make up Tuitio:
 
 ## Local setup
 
-Contracts (Rust 1.96+, `wasm32v1-none`, Stellar CLI 27+):
+Contracts (Rust 1.96, `wasm32v1-none`, Stellar CLI 27.0.0):
 
 ```bash
 git clone https://github.com/tetedu/tuitio-contract
 cd tuitio-contract
-cargo test               # 52 tests
-stellar contract build
+cargo test                       # contract tests
+./scripts/build_contracts.sh     # optimized wasm + spec JSON
+python3 scripts/check_wasm_size.py
+python3 scripts/generate_api_reference.py --check
 ```
+
+CI tooling tests run with `python3 -m unittest discover -s scripts/tests -v`.
 
 Backend + frontend, zero provisioning (embedded Postgres, testnet indexer,
 API, web app):
@@ -108,6 +112,24 @@ From TypeScript, the frontend uses the stellar-sdk contract `Client` with
 Freighter signing — see
 [lib/contracts.ts](https://github.com/tetedu/tuitio-frontend/blob/main/lib/contracts.ts).
 
+## Contract specs for client codegen
+
+Every CI run builds the Wasm and uploads the contract specs as the
+`contract-specs` artifact (30-day retention). Each JSON file holds the
+interface of one contract (`institution_registry.json`,
+`tuition_escrow.json`). Download it from the workflow run and use it to
+generate typed clients, or export it locally:
+
+```bash
+stellar contract build
+mkdir -p specs
+for contract in institution_registry tuition_escrow; do
+  stellar contract info interface \
+    --wasm "target/wasm32v1-none/release/${contract}.wasm" \
+    --output json-formatted > "specs/${contract}.json"
+done
+```
+
 ## Deploying the contracts
 
 ```bash
@@ -115,7 +137,28 @@ SOURCE=my-key ./scripts/deploy_testnet.sh
 ```
 
 Deploys the registry first (the escrow stores its address at initialization),
-then the escrow, then initializes both, printing the contract IDs.
+then the escrow, then initializes both. Before writing
+`deployments/testnet-addresses.json`, it fetches the deployed WASM from Stellar
+RPC and verifies that its SHA-256 hash matches the locally built artifact. If
+verification fails, the existing manifest is left untouched.
+
+The workflow that runs after a merge into `main` uses the same script. Required
+GitHub secrets and recovery steps are documented in
+[CI and testnet deployments](ci-and-deployments.md). Promotion from testnet to
+mainnet is a separate manual process covered by the
+[Testnet-to-mainnet promotion runbook](mainnet-promotion.md).
+
+### Checking sizes, hashes, and docs
+
+```bash
+python3 scripts/check_wasm_size.py
+python3 scripts/verify_wasm_hashes.py --build-source --fetch-onchain
+python3 scripts/generate_api_reference.py --check
+```
+
+The hash verifier rebuilds every recorded source commit, then fetches the
+on-chain WASM and compares all three values: manifest, source build, and
+deployed bytecode. It only handles testnet.
 
 ## Tests
 

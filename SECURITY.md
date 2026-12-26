@@ -25,3 +25,5 @@ compromises of keys held by deployers or users.
 
 Once a fix ships we will credit the reporter unless they prefer to remain
 anonymous.
+
+The privileged actions and trust assumptions are listed in the [threat model](docs/pages/threat-model.md).

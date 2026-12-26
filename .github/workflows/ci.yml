@@ -5,8 +5,12 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
+  STELLAR_CLI_VERSION: "27.0.0"
 
 jobs:
   test:
@@ -28,22 +32,124 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
 
       - name: Format check
         run: cargo fmt --all -- --check
 
+      - name: Check exact dependency pins
+        run: python3 scripts/check_dependency_pins.py
+
+      - name: Ensure test utilities are not in production builds
+        run: |
+          tree="$(cargo tree --workspace --target wasm32v1-none --edges normal,build,features)"
+          if printf '%s\n' "$tree" | grep -Fq 'soroban-sdk feature "testutils"'; then
+            echo "soroban-sdk testutils must remain a dev-dependency" >&2
+            exit 1
+          fi
+
       - name: Clippy
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --all-targets --all-features -- -D warnings
 
       - name: Tests
-        run: cargo test
+        run: cargo test --locked
+
+      - name: CI tooling tests
+        run: python3 -m unittest discover -s scripts/tests -v
+
+  build-and-docs:
+    name: Build, size budget and API docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: wasm32v1-none
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
 
       - name: Install stellar CLI
         run: |
-          mkdir -p ~/.local/bin
-          curl -sL https://github.com/stellar/stellar-cli/releases/download/v27.0.0/stellar-cli-27.0.0-x86_64-unknown-linux-gnu.tar.gz             | tar xz -C ~/.local/bin
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar xz -C "$HOME/.local/bin"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Build wasm
-        run: stellar contract build
+      - name: Build optimized contracts and spec JSON
+        run: ./scripts/build_contracts.sh
+
+      - name: Validate JSON configuration
+        run: python3 scripts/validate_manifests.py
+
+      - name: Enforce WASM size budgets
+        run: python3 scripts/check_wasm_size.py
+
+      - name: Prove over-budget artifacts are rejected
+        run: |
+          if python3 scripts/check_wasm_size.py \
+            --config scripts/tests/fixtures/budgets/over-budget.json \
+            --wasm-dir target/wasm-optimized; then
+            echo "::error::the over-budget fixture unexpectedly passed the size check"
+            exit 1
+          fi
+          echo "Over-budget fixture rejected as expected."
+
+      - name: Check generated API reference is current
+        run: python3 scripts/generate_api_reference.py --check
+
+      - name: Upload contract artifacts and specs
+        uses: actions/upload-artifact@v4
+        with:
+          name: contract-artifacts
+          path: |
+            target/wasm-optimized/*.wasm
+            target/spec/*.json
+          retention-days: 14
+
+  reproducibility:
+    name: Reproducible build verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.96.0
+        with:
+          targets: wasm32v1-none
+
+      - name: Cache cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock', 'rust-toolchain.toml') }}
+
+      - name: Install stellar CLI
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v${STELLAR_CLI_VERSION}/stellar-cli-${STELLAR_CLI_VERSION}-x86_64-unknown-linux-gnu.tar.gz" \
+            | tar xz -C "$HOME/.local/bin"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Build twice and compare hashes
+        run: ./scripts/check_reproducible_build.sh
+
+      - name: Verify recorded source commits and on-chain WASM hashes
+        run: |
+          python3 scripts/verify_wasm_hashes.py \
+            --manifest deployments/testnet-addresses.json \
+            --build-source \
+            --fetch-onchain
