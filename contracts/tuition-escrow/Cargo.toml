@@ -15,4 +15,4 @@ soroban-sdk = { workspace = true }
 soroban-sdk = { workspace = true, features = ["testutils"] }
 institution-registry = { path = "../institution-registry" }
 # Test-only: shrinks a failing action sequence to a minimal reproduction.
-proptest = "1"
+proptest = "=1.11.0"

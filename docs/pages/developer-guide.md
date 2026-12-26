@@ -10,14 +10,18 @@ Three repositories make up Tuitio:
 
 ## Local setup
 
-Contracts (Rust 1.96+, `wasm32v1-none`, Stellar CLI 27+):
+Contracts (Rust 1.96, `wasm32v1-none`, Stellar CLI 27.0.0):
 
 ```bash
 git clone https://github.com/tetedu/tuitio-contract
 cd tuitio-contract
-cargo test               # 52 tests
-stellar contract build
+cargo test                       # contract tests
+./scripts/build_contracts.sh     # optimized wasm + spec JSON
+python3 scripts/check_wasm_size.py
+python3 scripts/generate_api_reference.py --check
 ```
+
+CI tooling tests run with `python3 -m unittest discover -s scripts/tests -v`.
 
 Backend + frontend, zero provisioning (embedded Postgres, testnet indexer,
 API, web app):
@@ -133,7 +137,28 @@ SOURCE=my-key ./scripts/deploy_testnet.sh
 ```
 
 Deploys the registry first (the escrow stores its address at initialization),
-then the escrow, then initializes both, printing the contract IDs.
+then the escrow, then initializes both. Before writing
+`deployments/testnet-addresses.json`, it fetches the deployed WASM from Stellar
+RPC and verifies that its SHA-256 hash matches the locally built artifact. If
+verification fails, the existing manifest is left untouched.
+
+The workflow that runs after a merge into `main` uses the same script. Required
+GitHub secrets and recovery steps are documented in
+[CI and testnet deployments](ci-and-deployments.md). Promotion from testnet to
+mainnet is a separate manual process covered by the
+[Testnet-to-mainnet promotion runbook](mainnet-promotion.md).
+
+### Checking sizes, hashes, and docs
+
+```bash
+python3 scripts/check_wasm_size.py
+python3 scripts/verify_wasm_hashes.py --build-source --fetch-onchain
+python3 scripts/generate_api_reference.py --check
+```
+
+The hash verifier rebuilds every recorded source commit, then fetches the
+on-chain WASM and compares all three values: manifest, source build, and
+deployed bytecode. It only handles testnet.
 
 ## Tests
 

@@ -62,15 +62,25 @@ jobs:
             exit 0
           fi
 
-          # Contract repo required check: "Test and lint"
-          REQUIRED_CHECK="Test and lint"
-          CONCLUSION=$(echo "$PR_JSON" | \
-            jq -r --arg name "$REQUIRED_CHECK" \
-            '.statusCheckRollup[] | select(.name == $name) | .conclusion // .state // "pending"')
-          echo "Check '$REQUIRED_CHECK': ${CONCLUSION:-<not found>}"
+          REQUIRED_CHECKS=(
+            "Test and lint"
+            "Build, size budget and API docs"
+            "Reproducible build verification"
+          )
+          ALL_OK=1
+          for REQUIRED_CHECK in "${REQUIRED_CHECKS[@]}"; do
+            CONCLUSION=$(echo "$PR_JSON" | \
+              jq -r --arg name "$REQUIRED_CHECK" \
+              '.statusCheckRollup[] | select(.name == $name) | .conclusion // .state // "pending"' \
+              | head -n1)
+            echo "Check '$REQUIRED_CHECK': ${CONCLUSION:-<not found>}"
+            if [ "$CONCLUSION" != "SUCCESS" ] && [ "$CONCLUSION" != "success" ]; then
+              ALL_OK=0
+            fi
+          done
 
-          if [ "$CONCLUSION" != "SUCCESS" ] && [ "$CONCLUSION" != "success" ]; then
-            echo "Required check not yet successful — skipping"
+          if [ "$ALL_OK" != "1" ]; then
+            echo "Not all required checks are successful — skipping"
             exit 0
           fi
 

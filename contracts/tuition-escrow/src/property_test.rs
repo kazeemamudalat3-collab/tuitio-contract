@@ -13,6 +13,8 @@
 //! the escrow must end up with the institution, back with the sponsor, or
 //! still held by the contract — never created, never stranded.
 
+extern crate std;
+
 use super::*;
 use institution_registry::{InstitutionRegistry, InstitutionRegistryClient};
 use proptest::prelude::*;
@@ -62,9 +64,10 @@ struct World {
     escrow_address: Address,
     grant_id: u64,
     terms_total: u32,
+    dispute_window: u64,
 }
 
-fn world(terms_total: u32) -> World {
+fn world(terms_total: u32, dispute_window: Option<u64>) -> World {
     let env = Env::default();
     env.mock_all_auths();
 
@@ -103,6 +106,7 @@ fn world(terms_total: u32) -> World {
         &token_id,
         &TERM_AMOUNT,
         &terms_total,
+        &dispute_window,
     );
     let token = token::TokenClient::new(&env, &token_id);
 
@@ -115,6 +119,7 @@ fn world(terms_total: u32) -> World {
         school_payout,
         grant_id,
         terms_total,
+        dispute_window: dispute_window.unwrap_or(WINDOW),
     }
 }
 
@@ -186,6 +191,32 @@ impl World {
         }
     }
 
+    /// `term_counts` must always agree with tallying `get_terms` and sum to
+    /// `terms_total`.
+    fn assert_term_counts_match_timeline(&self) {
+        let counts = self.escrow.term_counts(&self.grant_id);
+        let terms = self.escrow.get_terms(&self.grant_id);
+        let mut expected = TermCounts::default();
+        for term in terms.iter() {
+            match term.status {
+                TermStatus::Pending => expected.pending += 1,
+                TermStatus::Attested => expected.attested += 1,
+                TermStatus::Disputed => expected.disputed += 1,
+                TermStatus::Released => expected.released += 1,
+                TermStatus::Refunded => expected.refunded += 1,
+            }
+        }
+        assert_eq!(
+            counts, expected,
+            "term_counts disagrees with get_terms timeline"
+        );
+        assert_eq!(
+            counts.pending + counts.attested + counts.disputed + counts.released + counts.refunded,
+            self.terms_total,
+            "term_counts total does not equal terms_total"
+        );
+    }
+
     fn apply(&self, action: &Action) {
         let grant = self.escrow.get_grant(&self.grant_id);
         let index = grant.next_term.min(self.terms_total.saturating_sub(1));
@@ -195,7 +226,7 @@ impl World {
             // cleanly and changes nothing, not that the test only makes legal
             // moves.
             Action::Attest => {
-                let _ = self.escrow.try_attest_term(&self.grant_id, &index);
+                let _ = self.escrow.try_attest_term(&self.grant_id, &index, &None);
             }
             Action::Release => {
                 let _ = self.escrow.try_release_term(&self.grant_id, &index);
@@ -220,7 +251,7 @@ impl World {
                 let now = self.env.ledger().timestamp();
                 self.env
                     .ledger()
-                    .with_mut(|l| l.timestamp = now + WINDOW + 1);
+                    .with_mut(|l| l.timestamp = now + self.dispute_window + 1);
             }
             Action::Tick => {
                 let now = self.env.ledger().timestamp();
@@ -239,17 +270,23 @@ proptest! {
     #[test]
     fn escrow_invariants_hold_under_any_action_sequence(
         terms_total in 1u32..5,
+        dispute_window in prop_oneof![
+            Just(None),
+            (MIN_DISPUTE_WINDOW..=MAX_DISPUTE_WINDOW).prop_map(Some),
+        ],
         actions in proptest::collection::vec(action_strategy(), 1..24),
     ) {
-        let w = world(terms_total);
+        let w = world(terms_total, dispute_window);
         w.assert_conservation();
         w.assert_escrow_matches_liability();
+        w.assert_term_counts_match_timeline();
 
         for action in &actions {
             w.apply(action);
             w.assert_conservation();
             w.assert_escrow_matches_liability();
             w.assert_terms_consistent();
+            w.assert_term_counts_match_timeline();
         }
     }
 
@@ -259,7 +296,7 @@ proptest! {
         terms_total in 1u32..5,
         actions in proptest::collection::vec(action_strategy(), 1..24),
     ) {
-        let w = world(terms_total);
+        let w = world(terms_total, None);
         let mut highest = 0u32;
         for action in &actions {
             w.apply(action);
@@ -282,7 +319,7 @@ proptest! {
         terms_total in 1u32..4,
         actions in proptest::collection::vec(action_strategy(), 1..32),
     ) {
-        let w = world(terms_total);
+        let w = world(terms_total, None);
         for action in &actions {
             w.apply(action);
         }
@@ -292,5 +329,75 @@ proptest! {
             prop_assert_eq!(w.token.balance(&w.escrow_address), 0);
             prop_assert_eq!(w.escrow.locked_amount(&w.grant_id), 0);
         }
+    }
+}
+
+/// Random grant shapes paired with a cursor position, the release/refund
+/// outcomes of the already-settled terms, and a target term index.
+fn ordering_case() -> impl Strategy<Value = (u32, u32, std::vec::Vec<bool>, u32)> {
+    (1u32..9).prop_flat_map(|terms_total| {
+        (
+            0..terms_total,
+            prop::collection::vec(any::<bool>(), terms_total as usize),
+            0..terms_total,
+        )
+            .prop_map(move |(settled, outcomes, target)| (terms_total, settled, outcomes, target))
+    })
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    /// Attesting any in-range index other than `next_term` must return
+    /// OutOfOrderTerm, whether the index points at an already-settled term or
+    /// a pending term ahead of the cursor. The rejected call must leave the
+    /// grant cursor, status, and target term untouched.
+    #[test]
+    fn attest_rejects_every_index_other_than_next_term(
+        (terms_total, settled, outcomes, target) in ordering_case(),
+    ) {
+        prop_assume!(target != settled);
+        let w = world(terms_total, None);
+
+        for index in 0..settled {
+            w.escrow.attest_term(&w.grant_id, &index, &None);
+            if outcomes[index as usize] {
+                let now = w.env.ledger().timestamp();
+                w.env.ledger().with_mut(|l| l.timestamp = now + WINDOW + 1);
+                w.escrow.release_term(&w.grant_id, &index);
+            } else {
+                w.escrow.dispute_term(&w.grant_id, &index);
+                let now = w.env.ledger().timestamp();
+                w.env.ledger().with_mut(|l| l.timestamp = now + WINDOW + 1);
+                w.escrow.resolve_dispute(&w.grant_id, &index, &false);
+            }
+        }
+
+        let before = w.escrow.get_grant(&w.grant_id);
+        prop_assert_eq!(before.next_term, settled);
+        prop_assert_eq!(before.status, GrantStatus::Active);
+        let target_before = w.escrow.get_term(&w.grant_id, &target);
+        if target < settled {
+            prop_assert!(matches!(
+                target_before.status,
+                TermStatus::Released | TermStatus::Refunded
+            ));
+        } else {
+            prop_assert_eq!(target_before.status, TermStatus::Pending);
+        }
+
+        let err = w
+            .escrow
+            .try_attest_term(&w.grant_id, &target, &None)
+            .err()
+            .unwrap()
+            .unwrap();
+        prop_assert_eq!(err, EscrowError::OutOfOrderTerm);
+
+        let after = w.escrow.get_grant(&w.grant_id);
+        prop_assert_eq!(after.next_term, settled);
+        prop_assert_eq!(after.status, GrantStatus::Active);
+        let target_after = w.escrow.get_term(&w.grant_id, &target);
+        prop_assert_eq!(target_after.status, target_before.status);
     }
 }

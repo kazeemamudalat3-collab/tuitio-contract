@@ -17,6 +17,13 @@ Your registration carries two addresses:
 - **Payout address** — the only address tuition can ever be sent to. It can
   be rotated with `update_payout`, signed by your admin address.
 
+## Dispute contact metadata
+
+Your institution can store an optional encrypted email hash and a
+communication channel identifier with `update_contact`, signed by your admin
+address. The registry and escrow events let a backend notify you during a
+dispute without relying only on off-chain contact lists.
+
 ## Attesting terms
 
 When a sponsor funds a grant naming your institution, the full amount sits

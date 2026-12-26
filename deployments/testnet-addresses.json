@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "network": "testnet",
+  "rpc_url": "https://soroban-testnet.stellar.org",
+  "network_passphrase": "Test SDF Network ; September 2015",
+  "source_commit": "3b347a6b34189b43950e9a6624795e9aacdd18d7",
+  "deployed_at": "2026-10-09T12:08:18Z",
+  "admin": "GCPYAUYJNA3FQDJBEKCVHAD5TQYLNIZVNQHVVB4ZLK76B4K3EQPLBLEH",
+  "dispute_window_seconds": 604800,
+  "contracts": {
+    "institution_registry": "CCTZVSPMIYEA4X2Z6UP5IPIO2HBIZWHLV37OUDBV32YUCP64JNIPBCPO",
+    "tuition_escrow": "CDPGTHO2O7LTURTJF7L7ZZZTZCXPNABAPGVRDMBYIJ737R6O3DOPWJ34"
+  },
+  "wasm": {
+    "institution_registry": {
+      "package": "institution-registry",
+      "artifact": "institution_registry.wasm",
+      "sha256": "3d6c763a6d54ec67a2bea5b2544f7653c30cdc9b494811fef48f15600c78f878",
+      "source_commit": "3b347a6b34189b43950e9a6624795e9aacdd18d7",
+      "deployed_at": "2026-10-09T12:08:18Z",
+      "built_with": {
+        "rust": "1.96.0",
+        "stellar_cli": "27.0.0",
+        "soroban_sdk": "27.0.6"
+      }
+    },
+    "tuition_escrow": {
+      "package": "tuition-escrow",
+      "artifact": "tuition_escrow.wasm",
+      "sha256": "32997e54c3d32cc009d771351634012d8698e7e3dfbae3d9cb19f2999274f274",
+      "source_commit": "3b347a6b34189b43950e9a6624795e9aacdd18d7",
+      "deployed_at": "2026-10-09T12:08:18Z",
+      "built_with": {
+        "rust": "1.96.0",
+        "stellar_cli": "27.0.0",
+        "soroban_sdk": "27.0.6"
+      }
+    }
+  },
+  "notes": "Authoritative machine-readable testnet manifest. contracts[*] are contract IDs for frontend/backend consumers; wasm[*] records the optimized artifact hash and source commit. deployments/testnet.json is the legacy v0.2.0 record."
+}

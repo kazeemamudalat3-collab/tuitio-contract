@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "description": "Maximum allowed size, in bytes, of each optimized contract WASM artifact. CI runs scripts/check_wasm_size.py and fails when an artifact exceeds its budget. Budgets are deliberately tight: raise one only in the same PR that explains why the extra bytes are needed, and update baseline_bytes to the measured size at the same time.",
+  "contracts": {
+    "institution_registry": {
+      "artifact": "institution_registry.wasm",
+      "budget_bytes": 19456,
+      "baseline_bytes": 17546,
+      "notes": "19 KiB. Baseline re-measured on this PR with Rust 1.96.0 and Stellar CLI 27.0.0 after the registry gained the version entrypoint and the CONTRACT_VERSION string stored at initialization; roughly 10% headroom."
+    },
+    "tuition_escrow": {
+      "artifact": "tuition_escrow.wasm",
+      "budget_bytes": 45056,
+      "baseline_bytes": 40072,
+      "notes": "44 KiB. Baseline re-measured on this PR with Rust 1.96.0 and Stellar CLI 27.0.0 after the escrow gained the per-sponsor grant index: the grants_by_sponsor and sponsor_grant_count views, the SponsorGrantCount and SponsorGrantAt storage keys, and the index write every grant creation now carries. That is 2,761 B over the previous baseline, which left only 888 B of headroom; roughly 11% is restored here."
+    }
+  }
+}
